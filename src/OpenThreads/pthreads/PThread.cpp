@@ -467,7 +467,9 @@ Thread *Thread::CurrentThread()
 size_t Thread::CurrentThreadId()
 {
 #if defined(__APPLE__)
-  return (size_t)::syscall(SYS_thread_selfid);
+  // SYS_thread_selfid was introduced in macOS 10.6
+  // Use pthread_self() for compatibility with macOS 10.5 Leopard
+  return reinterpret_cast<size_t>(pthread_self());
 #elif defined(__ANDROID__)
   return (size_t)gettid();
 #elif defined(__linux__)

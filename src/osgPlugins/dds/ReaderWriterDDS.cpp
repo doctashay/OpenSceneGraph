@@ -62,6 +62,14 @@
     #define GL_LUMINANCE4_ALPHA4    0x8043
 #endif
 
+// ============================================================================
+// Big-endian support for DDS textures
+// DDS files are always stored in little-endian format
+// ============================================================================
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    #define OSG_DDS_BIG_ENDIAN 1
+#endif
+
 // NOTICE ON _WIN32:
 // typedef DWORD unsigned long;
 // sizeof(DWORD) = 4
@@ -401,6 +409,130 @@ typedef struct {
   UI32                     reserved;
 } OSG_DDS_HEADER_DXT10;
 
+// ============================================================================
+// Big-endian byte-swapping helper functions
+// ============================================================================
+#ifdef OSG_DDS_BIG_ENDIAN
+namespace {
+    #include <algorithm>
+    
+    // Swap bytes for 16-bit value
+    inline void swapBytes2(void* ptr) {
+        unsigned char* bytes = static_cast<unsigned char*>(ptr);
+        std::swap(bytes[0], bytes[1]);
+    }
+    
+    // Swap bytes for 32-bit value
+    inline void swapBytes4(void* ptr) {
+        unsigned char* bytes = static_cast<unsigned char*>(ptr);
+        std::swap(bytes[0], bytes[3]);
+        std::swap(bytes[1], bytes[2]);
+    }
+    
+    // Swap 16-bit color values in DXT blocks
+    inline void swapDXTColors(unsigned char* block) {
+        swapBytes2(block);     // color0
+        swapBytes2(block + 2); // color1
+    }
+    
+    // Swap DDCOLORKEY structure
+    inline void swapDDColorKey(DDCOLORKEY& ck) {
+        swapBytes4(&ck.dwColorSpaceLowValue);
+        swapBytes4(&ck.dwColorSpaceHighValue);
+    }
+    
+    // Swap DDPIXELFORMAT structure
+    inline void swapDDPixelFormat(DDPIXELFORMAT& pf) {
+        swapBytes4(&pf.dwSize);
+        swapBytes4(&pf.dwFlags);
+        swapBytes4(&pf.dwFourCC);
+        swapBytes4(&pf.dwRGBBitCount);
+        swapBytes4(&pf.dwRBitMask);
+        swapBytes4(&pf.dwGBitMask);
+        swapBytes4(&pf.dwBBitMask);
+        swapBytes4(&pf.dwRGBAlphaBitMask);
+    }
+    
+    // Swap DDSCAPS2 structure
+    inline void swapDDSCaps2(DDSCAPS2& caps) {
+        swapBytes4(&caps.dwCaps);
+        swapBytes4(&caps.dwCaps2);
+        swapBytes4(&caps.dwCaps3);
+        swapBytes4(&caps.dwCaps4);
+    }
+    
+    // Swap DDSURFACEDESC2 structure
+    inline void swapDDSurfaceDesc2(DDSURFACEDESC2& desc) {
+        swapBytes4(&desc.dwSize);
+        swapBytes4(&desc.dwFlags);
+        swapBytes4(&desc.dwHeight);
+        swapBytes4(&desc.dwWidth);
+        swapBytes4(&desc.lPitch);
+        swapBytes4(&desc.dwBackBufferCount);
+        swapBytes4(&desc.dwMipMapCount);
+        swapBytes4(&desc.dwAlphaBitDepth);
+        swapBytes4(&desc.dwReserved);
+        swapBytes4(&desc.lpSurface);
+        swapDDColorKey(desc.ddckCKDestOverlay);
+        swapDDColorKey(desc.ddckCKDestBlt);
+        swapDDColorKey(desc.ddckCKSrcOverlay);
+        swapDDColorKey(desc.ddckCKSrcBlt);
+        swapDDPixelFormat(desc.ddpfPixelFormat);
+        swapDDSCaps2(desc.ddsCaps);
+        swapBytes4(&desc.dwTextureStage);
+    }
+    
+    // Swap DX10 extended header
+    inline void swapDX10Header(OSG_DDS_HEADER_DXT10& header10) {
+        swapBytes4(reinterpret_cast<UI32*>(&header10.dxgiFormat));
+        swapBytes4(reinterpret_cast<UI32*>(&header10.resourceDimension));
+        swapBytes4(&header10.miscFlag);
+        swapBytes4(&header10.arraySize);
+        swapBytes4(&header10.reserved);
+    }
+    
+    // Swap pixel data based on format
+    void swapPixelData(unsigned char* data, size_t dataSize, 
+                      UI32 fourCC, UI32 flags, UI32 rgbBitCount,
+                      int width, int height, int depth) {
+        // DXT compressed formats - swap color endpoints
+        if (fourCC == FOURCC_DXT1) {
+            size_t numBlocks = ((width + 3) / 4) * ((height + 3) / 4) * depth;
+            for (size_t i = 0; i < numBlocks; ++i) {
+                swapDXTColors(data + i * 8);
+            }
+        }
+        else if (fourCC == FOURCC_DXT2 || fourCC == FOURCC_DXT3) {
+            size_t numBlocks = ((width + 3) / 4) * ((height + 3) / 4) * depth;
+            for (size_t i = 0; i < numBlocks; ++i) {
+                swapDXTColors(data + i * 16 + 8);
+            }
+        }
+        else if (fourCC == FOURCC_DXT4 || fourCC == FOURCC_DXT5) {
+            size_t numBlocks = ((width + 3) / 4) * ((height + 3) / 4) * depth;
+            for (size_t i = 0; i < numBlocks; ++i) {
+                swapDXTColors(data + i * 16 + 8);
+            }
+        }
+        // Uncompressed formats
+        else if (flags & DDPF_RGB) {
+            if (rgbBitCount == 16) {
+                size_t numPixels = width * height * depth;
+                for (size_t i = 0; i < numPixels; ++i) {
+                    swapBytes2(data + i * 2);
+                }
+            }
+            else if (rgbBitCount == 32) {
+                size_t numPixels = width * height * depth;
+                for (size_t i = 0; i < numPixels; ++i) {
+                    swapBytes4(data + i * 4);
+                }
+            }
+        }
+    }
+}
+#endif
+
 static unsigned int ComputeImageSizeInBytes( int width, int height, int depth,
                                              unsigned int pixelFormat, unsigned int pixelType,
                                              int packing = 1, int slice_packing = 1, int image_packing = 1 )
@@ -424,6 +556,11 @@ osg::Image* ReadDDSFile(std::istream& _istream, bool flipDDSRead)
     }
     // Get the surface desc.
     _istream.read((char*)(&ddsd), sizeof(ddsd));
+
+#ifdef OSG_DDS_BIG_ENDIAN
+    // DDS files are always little-endian, swap on big-endian systems
+    swapDDSurfaceDesc2(ddsd);
+#endif
 
     osg::ref_ptr<osg::Image> osgImage = new osg::Image();
 
@@ -583,6 +720,10 @@ osg::Image* ReadDDSFile(std::istream& _istream, bool flipDDSRead)
             {
                 OSG_DDS_HEADER_DXT10 header10;
                 _istream.read((char*)(&header10), sizeof(header10));
+#ifdef OSG_DDS_BIG_ENDIAN
+                // Swap DX10 extended header on big-endian systems
+                swapDX10Header(header10);
+#endif
                 switch (header10.dxgiFormat) {
                 case OSG_DXGI_FORMAT_R32G32B32A32_FLOAT:
                     internalFormat = GL_RGBA32F_ARB;
@@ -996,6 +1137,7 @@ osg::Image* ReadDDSFile(std::istream& _istream, bool flipDDSRead)
     OSG_INFO<<"ReadDDS, dataType = 0x"<<std::hex<<dataType<<std::endl;
 
     unsigned char palette [1024];
+
     if (ddsd.ddpfPixelFormat.dwFlags & DDPF_PALETTEINDEXED8)
     {
         if (!_istream.read((char*)palette, 1024))
@@ -1030,6 +1172,16 @@ osg::Image* ReadDDSFile(std::istream& _istream, bool flipDDSRead)
         // if mipmaps read failed we leave some not used overhead memory allocated past main image
         // this memory will not be used but it will not cause leak in worst meaning of this word.
     }
+
+#ifdef OSG_DDS_BIG_ENDIAN
+    // Swap pixel data on big-endian systems
+    // DDS pixel data is stored in little-endian format
+    swapPixelData(imageData, sizeWithMipmaps,
+                  ddsd.ddpfPixelFormat.dwFourCC,
+                  ddsd.ddpfPixelFormat.dwFlags,
+                  ddsd.ddpfPixelFormat.dwRGBBitCount,
+                  s, t, r);
+#endif
 
     if (ddsd.ddpfPixelFormat.dwFlags & DDPF_PALETTEINDEXED8)
     {

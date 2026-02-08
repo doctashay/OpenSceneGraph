@@ -161,55 +161,10 @@ size_t displayBitsPerPixel( CGDirectDisplayID displayId )
 
 
 static bool findBestDisplayModeFor(const CGDirectDisplayID& displayid,  int desired_width,  int desired_height, unsigned int desired_color_depth, double desired_refresh_rate) {
-    
-    CFArrayRef availableModes = CGDisplayCopyAllDisplayModes(displayid, NULL);
-    unsigned int numberOfAvailableModes = CFArrayGetCount(availableModes);
-    
-    CGDisplayModeRef best_match(NULL);
-    
-    int best_dx = std::numeric_limits<int>::max();
-    int best_dy = std::numeric_limits<int>::max();
-    
-    
-    for (unsigned int i=0; i<numberOfAvailableModes; ++i)
-    {
-        CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(availableModes, i);
-        osg::GraphicsContext::ScreenSettings tmpSR;
-
-        int w = CGDisplayModeGetWidth(mode);
-        int h = CGDisplayModeGetHeight(mode);
-        unsigned int color_depth = displayBitsPerPixelForMode(mode);
-
-        double rate = CGDisplayModeGetRefreshRate(mode);
-        
-        int dx(w - desired_width);
-        int dy(h - desired_height);
-        
-        if ((dx > 0) && (dx <= best_dx) && (dy > 0) && (dy <= best_dy) && (color_depth >= desired_color_depth) && (rate >= desired_refresh_rate)) {
-            best_match = mode;
-            best_dx = dx;
-            best_dy = dy;
-        }
-    }
-    bool result = false;
-    if(best_match)
-    {
-        result = CGDisplaySetDisplayMode(displayid, best_match, NULL) != kCGErrorSuccess;
-    }
-    else if (desired_refresh_rate > 0)
-    {
-        // try again with a lower refresh-rate
-        result = findBestDisplayModeFor(displayid, desired_width, desired_height, desired_color_depth, 0);
-    }
-    else if (desired_color_depth > 0)
-    {
-        // try again with a lower color_depth
-        result = findBestDisplayModeFor(displayid, desired_width, desired_height, 0, 0);
-    }
-    
-    CFRelease(availableModes);
-
-    return result;
+    // Stubbed out for macOS 10.5 Leopard compatibility
+    // CGDisplayCopyAllDisplayModes and related APIs have compatibility issues on 10.5
+    // Return false to indicate no display mode change is needed
+    return false;
 }
 
 
