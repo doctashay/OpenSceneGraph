@@ -199,7 +199,9 @@ static NSRect convertToQuartzCoordinates(const NSRect& rect)
 // the app-delegate, handling quit-requests
 // ----------------------------------------------------------------------------------------------------------
 
-@interface CocoaAppDelegate : NSObject <NSApplicationDelegate>
+// NSApplicationDelegate protocol was introduced in macOS 10.6
+// Remove for compatibility with macOS 10.5 Leopard
+@interface CocoaAppDelegate : NSObject
 {
 }
 
@@ -1223,7 +1225,9 @@ bool GraphicsWindowCocoa::realizeImplementation()
     [_view setAutoresizingMask:  (NSViewWidthSizable | NSViewHeightSizable) ];
     [_view setGraphicsWindowCocoa: this];
     [_view setOpenGLContext:_context];
-    [_view setWantsBestResolutionOpenGLSurface: NO];
+    // setWantsBestResolutionOpenGLSurface was introduced in macOS 10.7
+    // Commented out for compatibility with macOS 10.5 Leopard
+    // [_view setWantsBestResolutionOpenGLSurface: NO];
 
     // enable multitouch
     if (_multiTouchEnabled || (windowData && windowData->isMultiTouchEnabled()))
